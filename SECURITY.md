@@ -12,6 +12,10 @@ Layer screening is rule based and cannot prove that an image contains no secrets
 
 The base layer exception is narrow by design. A modified base layer, or any change to a later layer, fails the audit.
 
+## Upstream test fixtures
+
+Some Python packages ship a private key as a test fixture, for example the tornado test directory. The derivative images delete that directory during the build, so a public image never carries an upstream test key. A credential marker in a later layer always blocks the release. Fix the image instead of adding an exception.
+
 ## Docker Hub
 
 The Docker Hub copy is a mirror of a locked and signed GHCR release. The mirror workflow verifies the signature before it contacts Docker Hub, and it confirms the digest after every copy.

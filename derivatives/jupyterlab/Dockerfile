@@ -6,6 +6,7 @@ FROM ${BASE_IMAGE}
 ARG JUPYTERLAB_VERSION=4.7.0
 RUN /opt/venv/bin/python -m pip install --no-cache-dir "jupyterlab==${JUPYTERLAB_VERSION}" \
  && /opt/venv/bin/python -m pip check \
+ && find /opt/venv -type d -path '*/tornado/test' -prune -exec rm -rf {} + \
  && rm -rf /root/.cache /tmp/pip-*
 
 ENV JUPYTER_CONFIG_DIR=/scratch/.jupyter \

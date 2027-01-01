@@ -3,6 +3,8 @@ FROM ${BASE_IMAGE}
 
 # ComfyUI on top of the CUDA image. The upstream requirements leave torch
 # unpinned, so a constraints file keeps the CUDA 12.8 / torch pair intact.
+# The upstream tornado test fixture ships a private key, so the test directory
+# never reaches the published layer.
 ARG COMFYUI_REF=v0.50.0
 ARG TORCH_VERSION=2.8.0
 RUN set -eux; \
@@ -13,6 +15,7 @@ RUN set -eux; \
     python3 -m pip check; \
     rm -f /tmp/constraints.txt; \
     python3 -c "import torch; assert torch.__version__.split('+')[0] == '${TORCH_VERSION}', torch.__version__"; \
+    find /usr/lib/python3 -type d -path '*/tornado/test' -prune -exec rm -rf {} +; \
     rm -rf /root/.cache /tmp/pip-*
 
 WORKDIR /opt/comfyui

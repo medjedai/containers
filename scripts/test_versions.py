@@ -80,6 +80,13 @@ class ConfigTest(unittest.TestCase):
         with self.assertRaises(versions.ConfigError):
             versions.render('{{missing}}', {'python': '3.12'})
 
+    def test_derivative_images_drop_test_fixtures(self):
+        for entry in versions.entries(self.config):
+            if entry.get('kind') != 'derivative':
+                continue
+            dockerfile = (ROOT / entry['context'] / 'Dockerfile').read_text()
+            self.assertIn('tornado/test', dockerfile, entry['id'])
+
     def test_dockerfiles_accept_the_configured_versions(self):
         cuda = (ROOT / 'dev-cuda' / 'Dockerfile').read_text()
         self.assertIn('ARG TORCH_VERSION', cuda)
