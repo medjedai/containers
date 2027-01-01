@@ -1,0 +1,43 @@
+name: Medjed base images
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Build only or publish after tests
+        required: true
+        type: choice
+        options: [build, ghcr, both]
+        default: build
+permissions:
+  contents: read
+  packages: write
+jobs:
+  images:
+    if: github.repository == 'medjedai/containers' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    env:
+      TARGET: ${{ inputs.target }}
+      HUB_NAMESPACE: ${{ 'medjedai' }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Build and test Linux amd64 images
+        run: bash images.sh build
+      - name: Authenticate to Docker Hub
+        if: inputs.target == 'both'
+        env:
+          HUB_USER: ${{ vars.DOCKERHUB_USERNAME || 'medjedai' }}
+          HUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          test -n "$HUB_NAMESPACE" && test -n "$HUB_USER" && test -n "$HUB_TOKEN" || exit 1
+          printf '%s' "$HUB_TOKEN" | docker login docker.io -u "$HUB_USER" --password-stdin
+      - name: Authenticate to GHCR
+        if: inputs.target != 'build'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+      - name: Publish tested images and verify by digest
+        if: inputs.target != 'build'
+        run: bash images.sh publish

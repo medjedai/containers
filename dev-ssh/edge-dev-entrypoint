@@ -1,0 +1,42 @@
+#!/bin/sh
+# Entrypoint for the reviewed `container_dev` image.
+#
+# The customer public key is injected into /root/.ssh/authorized_keys by the
+# edge-agent (docker exec) after the container starts; this script only makes
+# sure host keys exist and that sshd is reachable when a key arrives.
+set -eu
+
+
+mkdir -p /run/sshd /root/.ssh
+chmod 700 /root/.ssh /run/sshd
+if [ ! -f /root/.ssh/authorized_keys ]; then
+    : > /root/.ssh/authorized_keys
+fi
+chmod 600 /root/.ssh/authorized_keys
+chown -R root:root /root/.ssh
+
+# Host keys must be unique per container, never shared from image layers.
+# Remove any host keys present in the image (e.g. from an older base layer
+# built with ssh-keygen -A) and generate a fresh ed25519 keypair before sshd
+# starts. The agent reads /etc/ssh/ssh_host_ed25519_key.pub to report the
+# fingerprint and waits for it before reporting the endpoint.
+rm -f /etc/ssh/ssh_host_*
+ssh-keygen -q -t ed25519 -N "" -f /etc/ssh/ssh_host_ed25519_key
+chmod 600 /etc/ssh/ssh_host_ed25519_key
+chmod 644 /etc/ssh/ssh_host_ed25519_key.pub
+
+# Prepare cache directories on the persistent /scratch volume (mounted with
+# volume-nocopy by the agent) so caches do not spill into the overlay layer.
+if [ -d /scratch ]; then
+    mkdir -p /scratch/.cache/pip /scratch/.cache/huggingface /scratch/.cache/uv
+    chmod 1777 /scratch 2>/dev/null || true
+    chmod 0777 /scratch/.cache /scratch/.cache/pip \
+        /scratch/.cache/huggingface /scratch/.cache/uv 2>/dev/null || true
+fi
+
+# Export cgroup-aware OpenMP/MKL thread caps for processes started here.
+if [ -r /etc/profile.d/zz-edge-cpu-limits.sh ]; then
+    . /etc/profile.d/zz-edge-cpu-limits.sh
+fi
+
+exec /usr/sbin/sshd -D -e -f /etc/ssh/sshd_config

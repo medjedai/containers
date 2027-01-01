@@ -1,0 +1,233 @@
+#!/usr/bin/env python3
+"""Lightweight in-container GPU and port-exposure self-check.
+
+Original medjed implementation (inspired by the idea of driver-level checks,
+not derived from Vast.ai scripts).
+
+Checks performed:
+1. libcuda driver check via ctypes: cuInit, device enumeration, primary context,
+   device memory allocation and an H2D -> D2H round-trip pattern check.
+   Works without importing torch and takes <1s.
+2. Optional PyTorch check (--torch / default when torch is installed): GPU
+   tensor matmul verified against CPU result.
+3. Optional nvcc check (--nvcc): nvcc release matches torch CUDA version.
+4. Wildcard TCP listener audit: flags 0.0.0.0 / :: listeners other than sshd
+   (port 22 by default; --allow-port to extend). Exits non-zero only with
+   --strict-ports.
+
+Examples:
+    edge-gpu-check                    # libcuda + torch (if present) + warn-only ports
+    edge-gpu-check --nvcc --strict-ports
+    edge-gpu-check --ports-only --strict-ports
+"""
+import argparse
+import ctypes
+import os
+import re
+import subprocess
+import sys
+
+CU_MEM_ALLOC_BYTES = 64 * 1024 * 1024
+VERIFY_BYTES = 4 * 1024 * 1024
+
+
+class CudaError(RuntimeError):
+    pass
+
+
+def check_cuda_driver():
+    try:
+        cuda = ctypes.CDLL("libcuda.so.1")
+    except OSError as exc:
+        raise CudaError(f"cannot load libcuda.so.1: {exc}")
+
+    # Explicit argtypes are mandatory: ctypes defaults Python ints to 32-bit C
+    # int, which truncates 64-bit device pointers passed by value.
+    sigs = {
+        "cuInit": [ctypes.c_uint],
+        "cuDeviceGetCount": [ctypes.POINTER(ctypes.c_int)],
+        "cuDeviceGet": [ctypes.POINTER(ctypes.c_int), ctypes.c_int],
+        "cuDeviceGetName": [ctypes.c_char_p, ctypes.c_int, ctypes.c_int],
+        "cuDriverGetVersion": [ctypes.POINTER(ctypes.c_int)],
+        "cuDevicePrimaryCtxRetain": [ctypes.POINTER(ctypes.c_void_p), ctypes.c_int],
+        "cuCtxSetCurrent": [ctypes.c_void_p],
+        "cuMemAlloc_v2": [ctypes.POINTER(ctypes.c_uint64), ctypes.c_size_t],
+        "cuMemFree_v2": [ctypes.c_uint64],
+        "cuMemcpyHtoD_v2": [ctypes.c_uint64, ctypes.c_void_p, ctypes.c_size_t],
+        "cuMemcpyDtoH_v2": [ctypes.c_void_p, ctypes.c_uint64, ctypes.c_size_t],
+        "cuDevicePrimaryCtxRelease_v2": [ctypes.c_int],
+    }
+    fns = {}
+    for name, sig in sigs.items():
+        fn = getattr(cuda, name, None)
+        if fn is None:
+            raise CudaError(f"libcuda missing symbol {name}")
+        fn.argtypes = sig
+        fn.restype = ctypes.c_int
+        fns[name] = fn
+
+    def call(fn_name, *args):
+        rc = fns[fn_name](*args)
+        if rc != 0:
+            raise CudaError(f"{fn_name} failed with CUDA error {rc}")
+
+    call("cuInit", 0)
+    count = ctypes.c_int(0)
+    call("cuDeviceGetCount", ctypes.byref(count))
+    if count.value < 1:
+        raise CudaError("cuDeviceGetCount returned 0 GPU devices")
+
+    dev = ctypes.c_int(0)
+    call("cuDeviceGet", ctypes.byref(dev), 0)
+    name_buf = ctypes.create_string_buffer(256)
+    call("cuDeviceGetName", name_buf, 256, dev.value)
+    dev_name = name_buf.value.decode("utf-8", "replace")
+
+    drv_ver = ctypes.c_int(0)
+    call("cuDriverGetVersion", ctypes.byref(drv_ver))
+
+    ctx = ctypes.c_void_p()
+    dptr = ctypes.c_uint64(0)
+    call("cuDevicePrimaryCtxRetain", ctypes.byref(ctx), dev.value)
+    try:
+        call("cuCtxSetCurrent", ctx.value)
+        call("cuMemAlloc_v2", ctypes.byref(dptr), CU_MEM_ALLOC_BYTES)
+        src_bytes = os.urandom(VERIFY_BYTES)
+        src = ctypes.create_string_buffer(src_bytes, VERIFY_BYTES)
+        dst = ctypes.create_string_buffer(VERIFY_BYTES)
+        call("cuMemcpyHtoD_v2", dptr.value, src, VERIFY_BYTES)
+        call("cuMemcpyDtoH_v2", dst, dptr.value, VERIFY_BYTES)
+        if dst.raw != src_bytes:
+            raise CudaError("device memory round-trip data mismatch")
+    finally:
+        if dptr.value:
+            call("cuMemFree_v2", dptr.value)
+        fns["cuCtxSetCurrent"](None)
+        fns["cuDevicePrimaryCtxRelease_v2"](dev.value)
+    return f"{dev_name} (count={count.value}, driver CUDA={drv_ver.value // 1000}.{(drv_ver.value % 1000) // 10})"
+
+
+def check_torch():
+    import torch
+
+    if not torch.backends.cuda.is_built():
+        raise RuntimeError("installed torch was built without CUDA support")
+    if not torch.cuda.is_available():
+        raise RuntimeError("torch.cuda.is_available() is False inside container")
+    # All-ones matmul yields exact integer 256.0 regardless of reduction order
+    # or TF32 settings (no floating-point associativity sensitivity).
+    a_gpu = torch.ones((256, 256), dtype=torch.float32, device="cuda")
+    gpu_res = (a_gpu @ a_gpu).cpu()
+    if not bool(torch.all(gpu_res == 256.0).item()):
+        raise RuntimeError("GPU matmul result is wrong (expected all 256.0)")
+    torch.cuda.synchronize()
+    return f"torch {torch.__version__} (torch CUDA {torch.version.cuda}, GPU {torch.cuda.get_device_name(0)})"
+
+
+def check_nvcc(expect_cuda_version=None):
+    out = subprocess.check_output(["nvcc", "--version"], text=True)
+    m = re.search(r"release ([0-9]+\.[0-9]+)", out)
+    if not m:
+        raise RuntimeError(f"cannot parse nvcc version from: {out.strip()}")
+    if expect_cuda_version and m.group(1) != expect_cuda_version:
+        raise RuntimeError(
+            f"nvcc CUDA {m.group(1)} mismatches torch CUDA {expect_cuda_version}"
+        )
+    return m.group(1)
+
+
+def list_wildcard_listeners(proc_root="/proc"):
+    """Return sorted set of ports listening on 0.0.0.0 or :: (non-loopback)."""
+    ports = set()
+    for fname in ("tcp", "tcp6"):
+        path = os.path.join(proc_root, "net", fname)
+        try:
+            with open(path, encoding="ascii") as fh:
+                lines = fh.readlines()[1:]
+        except OSError:
+            continue
+        for line in lines:
+            fields = line.split()
+            if len(fields) < 4 or fields[3] != "0A":
+                continue
+            local_ip, local_port_hex = fields[1].rsplit(":", 1)
+            is_any = (local_ip == "00000000") or (local_ip == "0" * 32)
+            if is_any:
+                ports.add(int(local_port_hex, 16))
+    return sorted(ports)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--ports-only", action="store_true", help="only run listening-socket audit")
+    parser.add_argument("--no-torch", action="store_true", help="skip PyTorch check even if installed")
+    parser.add_argument("--torch", action="store_true", help="require PyTorch GPU check")
+    parser.add_argument("--nvcc", action="store_true", help="also verify nvcc version matches torch CUDA")
+    parser.add_argument("--strict-ports", action="store_true", help="fail on non-allowlisted wildcard listeners")
+    parser.add_argument("--allow-port", action="append", type=int, default=[], help="extra allowed wildcard TCP port (repeatable)")
+    parser.add_argument("--proc-root", default="/proc", help=argparse.SUPPRESS)
+    args = parser.parse_args()
+
+    failures = []
+    warnings = []
+
+    if not args.ports_only:
+        try:
+            info = check_cuda_driver()
+            print(f"[PASS] libcuda: {info}")
+        except Exception as exc:
+            failures.append(f"libcuda check failed: {exc}")
+            print(f"[FAIL] libcuda: {exc}")
+
+        want_torch = not args.no_torch
+        if want_torch:
+            try:
+                import importlib.util
+                want_torch = importlib.util.find_spec("torch") is not None
+            except Exception:
+                want_torch = False
+        if want_torch or args.torch:
+            try:
+                info = check_torch()
+                print(f"[PASS] torch: {info}")
+            except Exception as exc:
+                failures.append(f"torch GPU check failed: {exc}")
+                print(f"[FAIL] torch: {exc}")
+
+        if args.nvcc:
+            try:
+                expect = None
+                if not args.no_torch:
+                    try:
+                        import torch
+                        expect = torch.version.cuda
+                    except Exception:
+                        expect = None
+                ver = check_nvcc(expect)
+                print(f"[PASS] nvcc: release {ver}")
+            except Exception as exc:
+                failures.append(f"nvcc check failed: {exc}")
+                print(f"[FAIL] nvcc: {exc}")
+
+    allowed = {22, *args.allow_port}
+    listeners = list_wildcard_listeners(args.proc_root)
+    unexpected = [p for p in listeners if p not in allowed]
+    print(f"[INFO] wildcard TCP listeners: {listeners} (allowlist: {sorted(allowed)})")
+    if unexpected:
+        msg = f"unexpected wildcard TCP listeners: {unexpected} (should bind specific/loopback address or use --allow-port)"
+        if args.strict_ports:
+            failures.append(msg)
+            print(f"[FAIL] ports: {msg}")
+        else:
+            warnings.append(msg)
+            print(f"[WARN] ports: {msg}")
+
+    if failures:
+        print(f"edge-gpu-check: FAILED ({len(failures)} failure(s))")
+        return 1
+    print(f"edge-gpu-check: OK ({len(warnings)} warning(s))")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
