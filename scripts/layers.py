@@ -6,7 +6,7 @@ import sys
 import tarfile
 from pathlib import Path
 
-MARKERS = re.compile(rb'-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY-----|dckr_pat_[a-zA-Z0-9_-]{16,}|gh[pousr]_[a-zA-Z0-9_]{30,}|github_pat_[a-zA-Z0-9_]{40,}|AKIA[0-9A-Z]{16}|tskey-(?:auth|api)-[a-zA-Z0-9_-]{20,}')
+MARKERS = re.compile(rb'-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY-----\s*(?:Proc-Type:|[A-Za-z0-9+/]{24})|dckr_pat_[a-zA-Z0-9_-]{16,}|gh[pousr]_[a-zA-Z0-9_]{30,}|github_pat_[a-zA-Z0-9_]{40,}|AKIA[0-9A-Z]{16}|tskey-(?:auth|api)-[a-zA-Z0-9_-]{20,}')
 PATHS = re.compile(r'(^|/)(?:\.env(?:\..*)?|\.git/config|\.docker/config\.json|\.aws/credentials|\.ssh/(?:id_[^/]+|authorized_keys)|etc/ssh/ssh_host_\w+_key|\.kube/config|\.netrc|\.npmrc|\.pypirc)$')
 
 
