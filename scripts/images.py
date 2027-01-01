@@ -40,13 +40,11 @@ def verify(entry):
     commands = entry.get('verify', [])
     if not commands:
         return
-    entrypoint = entry.get('verify_entrypoint', 'sh')
     print(f'[verify] {entry["id"]}')
-    for command in commands:
-        run(['docker', 'run', '--rm', '--network', 'none', '--entrypoint', entrypoint,
-             f'{entry["id"]}:build', '-c', command] if entrypoint == 'python' else
-            ['docker', 'run', '--rm', '--network', 'none', '--entrypoint', 'sh',
-             f'{entry["id"]}:build', '-ec', command])
+    # All checks run inside one container so state created by an earlier check,
+    # such as the generated SSH host key, is still present for the next one.
+    run(['docker', 'run', '--rm', '--network', 'none', '--entrypoint', 'sh',
+         f'{entry["id"]}:build', '-ec', ' && '.join(commands)])
 
 
 def do_build(config=None):

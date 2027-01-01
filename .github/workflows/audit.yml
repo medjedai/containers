@@ -24,7 +24,7 @@ jobs:
           persist-credentials: false
       - id: plan
         run: |
-          echo "images=$(python3 scripts/versions.py ids | jq -c .)" >> "$GITHUB_OUTPUT"
+          echo "images=$(python3 scripts/versions.py locked | jq -c .)" >> "$GITHUB_OUTPUT"
   audit:
     needs: plan
     if: github.repository == 'medjedai/containers' && github.ref == 'refs/heads/main'

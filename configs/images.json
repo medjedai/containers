@@ -1,7 +1,9 @@
 {
   "schema": 1,
   "platform": "linux/amd64",
-  "registries": ["ghcr.io/medjedai"],
+  "registries": [
+    "ghcr.io/medjedai"
+  ],
   "base": {
     "ubuntu": {
       "version": "24.04",
@@ -16,7 +18,9 @@
       "context": "dev-ssh",
       "parent": null,
       "kind": "base",
-      "versions": {"ubuntu": "24.04"},
+      "versions": {
+        "ubuntu": "24.04"
+      },
       "build_args": {},
       "verify_entrypoint": "sh",
       "verify": [
@@ -34,11 +38,16 @@
       "context": "dev-python",
       "parent": "edge-dev-ubuntu",
       "kind": "base",
-      "versions": {"python": "3.12", "numpy": "2.1.2"},
-      "build_args": {"NUMPY_VERSION": "2.1.2"},
-      "verify_entrypoint": "python",
+      "versions": {
+        "python": "3.12",
+        "numpy": "2.1.2"
+      },
+      "build_args": {
+        "NUMPY_VERSION": "2.1.2"
+      },
+      "verify_entrypoint": "sh",
       "verify": [
-        "import numpy, sys; assert sys.version_info[:2] == (3, 12) and numpy.__version__ == '{{numpy}}'"
+        "/opt/venv/bin/python -c \"import numpy, sys; assert sys.version_info[:2] == (3, 12) and numpy.__version__ == '{{numpy}}'\""
       ]
     },
     {
@@ -48,7 +57,11 @@
       "context": "dev-cuda",
       "parent": "edge-dev-ubuntu",
       "kind": "base",
-      "versions": {"cuda": "12.8", "torch": "2.8.0", "numpy": "2.1.2"},
+      "versions": {
+        "cuda": "12.8",
+        "torch": "2.8.0",
+        "numpy": "2.1.2"
+      },
       "build_args": {
         "TORCH_VERSION": "2.8.0",
         "TORCH_CUDA_VERSION": "12.8",
@@ -58,9 +71,9 @@
         "CUDA_CCCL_PKG": "cuda-cccl-12-8=12.8.90-1",
         "CUDA_HOME_PATH": "/usr/local/cuda-12.8"
       },
-      "verify_entrypoint": "python3",
+      "verify_entrypoint": "sh",
       "verify": [
-        "import torch; assert torch.version.cuda == '{{cuda}}' and torch.__version__.split('+')[0] == '{{torch}}'"
+        "python3 -c \"import torch; assert torch.version.cuda == '{{cuda}}' and torch.__version__.split('+')[0] == '{{torch}}'\""
       ]
     },
     {
@@ -70,11 +83,16 @@
       "context": "derivatives/jupyterlab",
       "parent": "edge-dev-python",
       "kind": "derivative",
-      "versions": {"jupyterlab": "4.7.0", "python": "3.12"},
-      "build_args": {"JUPYTERLAB_VERSION": "4.7.0"},
-      "verify_entrypoint": "python",
+      "versions": {
+        "jupyterlab": "4.7.0",
+        "python": "3.12"
+      },
+      "build_args": {
+        "JUPYTERLAB_VERSION": "4.7.0"
+      },
+      "verify_entrypoint": "sh",
       "verify": [
-        "import jupyterlab; assert jupyterlab.__version__ == '{{jupyterlab}}'"
+        "/opt/venv/bin/python -c \"import jupyterlab; assert jupyterlab.__version__ == '{{jupyterlab}}'\""
       ]
     },
     {
@@ -84,12 +102,19 @@
       "context": "derivatives/comfyui",
       "parent": "edge-dev-ubuntu-cuda",
       "kind": "derivative",
-      "versions": {"comfyui": "v0.50.0", "torch": "2.8.0", "cuda": "12.8"},
-      "build_args": {"COMFYUI_REF": "v0.50.0", "TORCH_VERSION": "2.8.0"},
-      "verify_entrypoint": "python3",
+      "versions": {
+        "comfyui": "v0.50.0",
+        "torch": "2.8.0",
+        "cuda": "12.8"
+      },
+      "build_args": {
+        "COMFYUI_REF": "v0.50.0",
+        "TORCH_VERSION": "2.8.0"
+      },
+      "verify_entrypoint": "sh",
       "verify": [
-        "import torch; assert torch.__version__.split('+')[0] == '{{torch}}'",
-        "import importlib.util; assert importlib.util.find_spec('comfy') is not None"
+        "python3 -c \"import torch; assert torch.__version__.split('+')[0] == '{{torch}}'\"",
+        "python3 -c \"import importlib.util; assert importlib.util.find_spec('comfy') is not None\""
       ]
     },
     {
@@ -99,11 +124,17 @@
       "context": "derivatives/vllm",
       "parent": "edge-dev-ubuntu-cuda",
       "kind": "derivative",
-      "versions": {"vllm": "0.10.2", "torch": "2.8.0", "cuda": "12.8"},
-      "build_args": {"VLLM_VERSION": "0.10.2"},
-      "verify_entrypoint": "python3",
+      "versions": {
+        "vllm": "0.10.2",
+        "torch": "2.8.0",
+        "cuda": "12.8"
+      },
+      "build_args": {
+        "VLLM_VERSION": "0.10.2"
+      },
+      "verify_entrypoint": "sh",
       "verify": [
-        "import torch, vllm; assert torch.__version__.split('+')[0] == '{{torch}}' and vllm.__version__ == '{{vllm}}'"
+        "python3 -c \"import torch, vllm; assert torch.__version__.split('+')[0] == '{{torch}}' and vllm.__version__ == '{{vllm}}'\""
       ]
     }
   ],
@@ -115,7 +146,11 @@
       "of": "edge-dev-ubuntu-cuda",
       "parent": "edge-dev-ubuntu",
       "kind": "variant",
-      "versions": {"cuda": "12.6", "torch": "2.7.1", "numpy": "2.1.2"},
+      "versions": {
+        "cuda": "12.6",
+        "torch": "2.7.1",
+        "numpy": "2.1.2"
+      },
       "build_args": {
         "TORCH_VERSION": "2.7.1",
         "TORCH_CUDA_VERSION": "12.6",
@@ -125,9 +160,9 @@
         "CUDA_CCCL_PKG": "cuda-cccl-12-6=12.6.77-1",
         "CUDA_HOME_PATH": "/usr/local/cuda-12.6"
       },
-      "verify_entrypoint": "python3",
+      "verify_entrypoint": "sh",
       "verify": [
-        "import torch; assert torch.version.cuda == '{{cuda}}' and torch.__version__.split('+')[0] == '{{torch}}'"
+        "python3 -c \"import torch; assert torch.version.cuda == '{{cuda}}' and torch.__version__.split('+')[0] == '{{torch}}'\""
       ]
     }
   ]

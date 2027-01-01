@@ -184,6 +184,15 @@ def image_ids(config=None):
     return [entry['id'] for entry in entries(config or load())]
 
 
+def locked_images(config=None):
+    """Configured images that are present in the reviewed release lock."""
+    lock = load_lock()
+    if not lock:
+        return []
+    known = set(image_ids(config))
+    return sorted(image for image in lock['images'] if image in known)
+
+
 def load_lock(path=None):
     path = Path(path) if path else LOCK_PATH
     if not path.is_file():
@@ -215,6 +224,8 @@ def main(argv):
         output = matrix()
     elif command == 'ids':
         output = image_ids()
+    elif command == 'locked':
+        output = locked_images()
     elif command == 'lock':
         output = load_lock()
         if output is None:
@@ -223,7 +234,7 @@ def main(argv):
     else:
         print(f'unknown command {command}', file=sys.stderr)
         return 2
-    if command in ('ids', 'lock'):
+    if command in ('ids', 'locked', 'lock'):
         print(json.dumps(output, separators=(',', ':'), ensure_ascii=False))
     else:
         print(json.dumps(output, indent=2, ensure_ascii=False))
