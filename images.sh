@@ -27,7 +27,6 @@ case ${1:-build} in
     tag="sha-${GITHUB_SHA:0:12}-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
     registries=(ghcr.io/medjedai)
     case $TARGET in
-      both) registries+=(docker.io/medjedai) ;;
       ghcr) ;;
       *) exit 2 ;;
     esac

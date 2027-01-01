@@ -6,7 +6,7 @@ on:
         description: Build only or publish after tests
         required: true
         type: choice
-        options: [build, ghcr, both]
+        options: [build, ghcr]
         default: build
 permissions:
   contents: read
@@ -23,16 +23,24 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-      - name: Build and test Linux amd64 images
-        run: bash images.sh build
-      - name: Authenticate to Docker Hub
-        if: inputs.target == 'both'
-        env:
-          HUB_USER: ${{ vars.DOCKERHUB_USERNAME || 'medjedai' }}
-          HUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
-        run: |
-          test -n "$HUB_NAMESPACE" && test -n "$HUB_USER" && test -n "$HUB_TOKEN" || exit 1
-          printf '%s' "$HUB_TOKEN" | docker login docker.io -u "$HUB_USER" --password-stdin
+      - run: |
+          python3 scripts/check-context.py
+          python3 -B scripts/test_audit.py
+          bash scripts/tools.sh audit
+          if ! command -v skopeo; then sudo apt-get update && sudo apt-get install -y skopeo; fi
+      - name: Screen source tree
+        run: gitleaks dir . --redact=100 --no-banner
+      - run: bash images.sh build
+      - run: |
+          for image in edge-dev-ubuntu edge-dev-python edge-dev-ubuntu-cuda; do
+            bash scripts/audit.sh "$image" local
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: candidate-sbom
+          path: reports/
+          if-no-files-found: error
+          retention-days: 30
       - name: Authenticate to GHCR
         if: inputs.target != 'build'
         env:

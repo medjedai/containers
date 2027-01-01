@@ -12,6 +12,14 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
+      - run: bash scripts/tools.sh sign
+      - name: Verify reviewed digests
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          unset GH_TOKEN
+          bash scripts/review.sh verify
       - name: Check Docker Hub access and copy the pinned release
         env:
           GH_TOKEN: ${{ github.token }}
