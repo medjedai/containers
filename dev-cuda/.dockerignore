@@ -1,0 +1,9 @@
+**
+!Dockerfile
+!edge-gpu-check
+.env
+*.pem
+*.key
+*.db
+.ssh
+.git

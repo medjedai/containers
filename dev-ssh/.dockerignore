@@ -1,0 +1,11 @@
+**
+!Dockerfile
+!edge-dev-entrypoint
+!edge-cpu-limits.sh
+!edge-mirror-setup.sh
+.env
+*.pem
+*.key
+*.db
+.ssh
+.git
