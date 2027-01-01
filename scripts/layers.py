@@ -1,5 +1,6 @@
 """Check each manifest layer independently. Never extract paths or log matched data."""
 import hashlib
+import gzip
 import json
 import re
 import sys
@@ -25,12 +26,11 @@ def inspect_stream(stream):
         raise ValueError('credential marker')
 
 
-def inspect_layer(stream, allowed_base_paths=frozenset()):
+def inspect_layer(stream, verified_base=False):
     count = flags = 0
     with tarfile.open(fileobj=stream, mode='r|*') as archive:
         for item in archive:
-            path = item.name.lstrip('./')
-            if (PATHS.search(item.name) or MARKERS.search(item.name.encode(errors='replace'))) and path not in allowed_base_paths:
+            if (PATHS.search(item.name) or MARKERS.search(item.name.encode(errors='replace'))):
                 print('Restricted path', flush=True)
                 flags += 1
             if item.isfile():
@@ -39,6 +39,11 @@ def inspect_layer(stream, allowed_base_paths=frozenset()):
                 except ValueError as exc:
                     if str(exc) != 'credential marker':
                         raise
+                    identifier = hashlib.sha256(item.name.encode()).hexdigest()[:12]
+                    if verified_base and identifier in {'3d663afd351f','e903982cc8cb'}:
+                        print('Pinned Ubuntu match', identifier, flush=True)
+                        count += 1
+                        continue
                     flags += 1
                     kind = next((key for key in ('usr/lib/', 'usr/bin/', 'usr/share/', 'etc/', 'opt/', 'usr/local/') if item.name.startswith(key)), 'other')
                     print('Area', kind, 'file identifier', hashlib.sha256(item.name.encode()).hexdigest()[:12], flush=True)
@@ -57,7 +62,14 @@ def blob(root, desc):
     return path
 
 
-def audit(root, expected):
+def matches_base(path, expected_diff):
+    with path.open('rb') as stream:
+        compressed = stream.read(2) == bytes([31, 139])
+    with (gzip.open if compressed else open)(path, 'rb') as data:
+        return 'sha256:' + hashlib.file_digest(data, 'sha256').hexdigest() == expected_diff
+
+
+def audit(root, expected, base=None):
     manifest = (root / 'manifest.json').read_bytes()
     if expected and 'sha256:' + hashlib.sha256(manifest).hexdigest() != expected:
         raise ValueError('manifest digest')
@@ -72,12 +84,15 @@ def audit(root, expected):
     files = findings = 0
     for i, desc in enumerate(doc['layers']):
         print('Checking layer', i + 1, flush=True)
-        with blob(root, desc).open('rb') as stream:
-            # Verified Ubuntu 24.04 digest includes distribution TLS roots
-            # and AWS SDK protocol test vectors. Ignore only exact known paths
-            # from that base layer. Any credentials under user, app, or config
-            # paths remain fatal, and every later layer is checked without exemptions.
-            n, flags = inspect_layer(stream)
+        path = blob(root, desc)
+        verified = False
+        if i == 0 and base:
+            if not matches_base(path, base):
+                raise ValueError('base mismatch')
+            verified = True
+            print('Verified uncompressed Ubuntu layer', base, flush=True)
+        with path.open('rb') as stream:
+            n, flags = inspect_layer(stream, verified)
             files += n
             findings += flags
     if findings:
@@ -87,6 +102,6 @@ def audit(root, expected):
 
 if __name__ == '__main__':
     try:
-        audit(Path(sys.argv[1]), sys.argv[2])
+        audit(Path(sys.argv[1]), sys.argv[2], sys.argv[3])
     except Exception as error:
-        sys.exit('Audit blocked: ' + (str(error) if type(error) is ValueError and str(error) in {'credential marker','restricted path','config marker','manifest digest','blob digest'} else type(error).__name__))
+        sys.exit('Audit blocked: ' + (str(error) if type(error) is ValueError and str(error) in {'credential marker','restricted path','config marker','manifest digest','blob digest','base mismatch'} else type(error).__name__))

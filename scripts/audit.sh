@@ -15,7 +15,11 @@ else
   skopeo copy --preserve-digests --retry-times 3 "docker://$ref" "dir:$work/image"
   source="registry:$ref"
 fi
-python3 scripts/layers.py "$work/image" "$digest"
+base=docker.io/library/ubuntu@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09
+docker pull --platform linux/amd64 "$base"
+diff=$(docker inspect --type image --format '{{json .RootFS.Layers}}' "$base" | jq -er 'if length == 1 then .[0] else error("base changed") end')
+[[ $diff =~ ^sha256:[0-9a-f]{64}$ ]]
+python3 scripts/layers.py "$work/image" "$digest" "$diff"
 mkdir -p reports
 syft scan "$source" -o "spdx-json=reports/$name.spdx.json" --quiet
 jq -e '.spdxVersion and (.packages|length > 0)' "reports/$name.spdx.json" >/dev/null

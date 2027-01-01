@@ -30,6 +30,17 @@ class Tests(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError,'credential marker'):
                         audit(root,expected)
 
+    def test_base_identity(self):
+        import gzip
+        from layers import matches_base
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder)/'layer'
+            expected = 'sha256:'+hashlib.sha256(b'base').hexdigest()
+            path.write_bytes(gzip.compress(b'base'))
+            self.assertTrue(matches_base(path, expected))
+            path.write_bytes(gzip.compress(b'changed'))
+            self.assertFalse(matches_base(path, expected))
+
     def test_header_literal(self):
         inspect_stream(io.BytesIO(b'-----BEGIN '+b'PRIVATE KEY-----'+bytes(1)))
 
