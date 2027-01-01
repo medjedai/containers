@@ -134,11 +134,22 @@ def plan(config=None):
             visit(parent)
         visiting.discard(entry_id)
         done.add(entry_id)
-        ordered.append(by_id[entry_id])
+        ordered.append(render_entry(by_id[entry_id]))
 
     for entry in all_entries:
         visit(entry['id'])
     return ordered
+
+
+def render_entry(entry):
+    """Copy of an entry with every version placeholder resolved."""
+    resolved = dict(entry)
+    version_map = entry.get('versions', {})
+    resolved['title'] = render(entry.get('title', ''), version_map)
+    resolved['summary'] = render(entry.get('summary', ''), version_map)
+    resolved['verify'] = [render(command, version_map)
+                          for command in entry.get('verify', [])]
+    return resolved
 
 
 def base_ref(entry, config=None):

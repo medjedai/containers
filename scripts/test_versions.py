@@ -50,6 +50,12 @@ class ConfigTest(unittest.TestCase):
                 self.assertNotIn('{{', rendered)
                 self.assertNotIn('{{', versions.render(entry['title'], entry.get('versions', {})))
 
+    def test_plan_renders_placeholders(self):
+        for entry in versions.plan(self.config):
+            for command in entry.get('verify', []):
+                self.assertNotIn('{{', command, entry['id'])
+            self.assertNotIn('{{', entry['title'])
+
     def test_matrix_covers_every_image(self):
         matrix_ids = [item['id'] for item in versions.matrix(self.config)['include']]
         self.assertEqual(matrix_ids, versions.image_ids(self.config))
