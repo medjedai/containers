@@ -20,12 +20,16 @@ import tarfile
 from pathlib import Path
 
 PEM = re.compile(rb'-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY-----\s*(?:Proc-Type:|[A-Za-z0-9+/]{24})')
+# A token must stand on its own and sit in a printable context. A character
+# from the class below in front of it means the match is part of a larger
+# binary blob or of a mangled symbol, not a credential.
+NOT_A_DELIMITER = rb'[A-Za-z0-9_\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\xff]'
 TOKEN = re.compile(
-    rb'dckr_pat_[A-Za-z0-9_-]{16,}(?![A-Za-z0-9_-])'
-    rb'|gh[pousr]_[A-Za-z0-9]{36}(?![A-Za-z0-9_])'
-    rb'|github_pat_[A-Za-z0-9_]{82}(?![A-Za-z0-9_])'
-    rb'|(?<![A-Za-z0-9])AKIA[0-9A-Z]{16}(?![A-Za-z0-9])'
-    rb'|tskey-(?:auth|api)-[A-Za-z0-9_-]{20,}(?![A-Za-z0-9_-])'
+    rb'(?<!' + NOT_A_DELIMITER + rb')dckr_pat_[A-Za-z0-9_-]{16,}(?![A-Za-z0-9_-])'
+    rb'|(?<!' + NOT_A_DELIMITER + rb')gh[pousr]_[A-Za-z0-9]{36}(?![A-Za-z0-9_])'
+    rb'|(?<!' + NOT_A_DELIMITER + rb')github_pat_[A-Za-z0-9_]{82}(?![A-Za-z0-9_])'
+    rb'|(?<!' + NOT_A_DELIMITER + rb')AKIA[0-9A-Z]{16}(?![A-Za-z0-9])'
+    rb'|(?<!' + NOT_A_DELIMITER + rb')tskey-(?:auth|api)-[A-Za-z0-9_-]{20,}(?![A-Za-z0-9_-])'
 )
 PATHS = re.compile(r'(^|/)(?:\.env(?:\..*)?|\.git/config|\.docker/config\.json|\.aws/credentials|\.ssh/(?:id_[^/]+|authorized_keys)|etc/ssh/ssh_host_\w+_key|\.kube/config|\.netrc|\.npmrc|\.pypirc)$')
 

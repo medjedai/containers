@@ -34,6 +34,11 @@ class UpstreamSamples(unittest.TestCase):
                  + b'AKIA' + b'AQAAAAAABAAHAM0AAQAAAAAABQA8AU8AAQAAAA')
         self.assertFalse(flagged(table))
 
+    def test_binary_symbol_table(self):
+        # A symbol table entry sits between NUL bytes, not in a value context.
+        entry = b'\x00_Z18highs_' + b'mipPostsolveP5HighsRK13HighsSolution\x00'
+        self.assertFalse(flagged(entry))
+
     def test_mangled_symbol(self):
         # The scipy highspy extension exposes C++ symbols.
         symbol = (b'__Z17highs_' + b'setCallbackP5HighsNSt3__110__function6__funcIZ17highs_setCallbackP5HighsN')
@@ -56,6 +61,10 @@ class RealCredentials(unittest.TestCase):
         # Built from parts so the screening tool does not flag this file.
         key = b'AKIA' + b'IOSFODNN7EXAMPLE'
         self.assertTrue(flagged(b'aws_access_key_id = ' + key + b'\n'))
+
+    def test_token_in_a_value_context(self):
+        token = b'ghp_' + b'c' * 36
+        self.assertTrue(flagged(b'{"token": "' + token + b'"}\n'))
 
     def test_github_token(self):
         token = b'ghp_' + b'a' * 36
