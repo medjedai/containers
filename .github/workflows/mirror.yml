@@ -1,0 +1,34 @@
+name: Mirror verified GHCR release to Docker Hub
+on: workflow_dispatch
+permissions:
+  contents: read
+  packages: read
+jobs:
+  mirror:
+    if: github.repository == 'medjedai/containers' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Check Docker Hub access and copy the pinned release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HUB_USER: ${{ vars.DOCKERHUB_USERNAME || 'medjedai' }}
+          HUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          test -n "$HUB_TOKEN" || { echo 'Docker Hub write credential required'; exit 1; }
+          command -v skopeo || sudo apt-get update
+          command -v skopeo || sudo apt-get install -y skopeo
+          printf '%s' "$GH_TOKEN" | skopeo login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          printf '%s' "$HUB_TOKEN" | skopeo login docker.io --username "$HUB_USER" --password-stdin
+          while read -r source; do
+            [[ $source =~ ^ghcr[.]io/medjedai/(edge-dev-ubuntu|edge-dev-python|edge-dev-ubuntu-cuda)@sha256:[0-9a-f]{64}$ ]]
+            dest=docker.io/medjedai/${BASH_REMATCH[1]}:sha-404e5446391b-53119853522-1
+            skopeo copy --preserve-digests --retry-times 3 "docker://$source" "docker://$dest"
+            result=$(skopeo inspect --no-creds --format '{{.Digest}}' "docker://$dest")
+            test "$result" = "${source#*@}"
+            echo "$dest $result" >> "$GITHUB_STEP_SUMMARY"
+          done < ghcr.lock

@@ -1,0 +1,3 @@
+ghcr.io/medjedai/edge-dev-ubuntu@sha256:ca0b459f39c66c1f6ce61343e02f4ba616e69cad799b46b92212615bbe3f9aab
+ghcr.io/medjedai/edge-dev-python@sha256:d981a53905a3076ec31cee9323aaca450c253bcb97ea2c3f0bce7ad256ec9d73
+ghcr.io/medjedai/edge-dev-ubuntu-cuda@sha256:7ee03929cf2d456e553fb198154531bed51d001d1efcad84bb81b13fb88ac028
