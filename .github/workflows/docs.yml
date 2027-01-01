@@ -1,0 +1,29 @@
+name: Keep documentation in sync
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'configs/**'
+      - 'release.lock.json'
+      - 'scripts/generate-readme.py'
+permissions:
+  contents: read
+jobs:
+  docs:
+    if: github.repository == 'medjedai/containers' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Regenerate the README tables
+        run: python3 scripts/generate-readme.py
+      - name: Fail when the committed README is stale
+        run: |
+          if ! git diff --quiet -- README.md; then
+            echo 'README.md is out of date, run python3 scripts/generate-readme.py'
+            git diff -- README.md
+            exit 1
+          fi

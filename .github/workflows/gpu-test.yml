@@ -1,0 +1,29 @@
+name: GPU hardware test
+on:
+  workflow_dispatch:
+    inputs:
+      image:
+        description: Image to test
+        required: false
+        type: string
+        default: edge-dev-ubuntu-cuda
+permissions:
+  contents: read
+  packages: read
+jobs:
+  gpu:
+    if: github.repository == 'medjedai/containers' && github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, linux, x64, gpu]
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Run the hardware checks
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IMAGE: ${{ inputs.image || 'edge-dev-ubuntu-cuda' }}
+        run: |
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          unset GH_TOKEN
+          bash scripts/gpu-check.sh "$IMAGE"

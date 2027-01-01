@@ -1,0 +1,8 @@
+**
+!Dockerfile
+.env
+*.pem
+*.key
+*.db
+.ssh
+.git

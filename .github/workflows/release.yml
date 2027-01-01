@@ -1,0 +1,33 @@
+name: Publish release notes
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag, for example v1.0.0
+        required: true
+        type: string
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+jobs:
+  notes:
+    if: github.repository == 'medjedai/containers'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Build the release notes
+        run: |
+          tag="${{ inputs.tag || github.ref_name }}"
+          since=$(git describe --tags --abbrev=0 "${tag}^" 2>/dev/null || git rev-list --max-parents=0 HEAD)
+          python3 scripts/generate-release-notes.py --since "$since" --tag "$tag" --output notes.md
+          cat notes.md
+      - name: Create or update the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: gh release create "$TAG" --title "$TAG" --notes-file notes.md --generate-notes || gh release edit "$TAG" --notes-file notes.md

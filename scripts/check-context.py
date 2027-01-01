@@ -5,6 +5,9 @@ ALLOW = {
     'dev-ssh': ['Dockerfile', 'edge-dev-entrypoint', 'edge-cpu-limits.sh', 'edge-mirror-setup.sh'],
     'dev-python': ['Dockerfile'],
     'dev-cuda': ['Dockerfile', 'edge-gpu-check'],
+    'derivatives/jupyterlab': ['Dockerfile'],
+    'derivatives/comfyui': ['Dockerfile'],
+    'derivatives/vllm': ['Dockerfile'],
 }
 
 

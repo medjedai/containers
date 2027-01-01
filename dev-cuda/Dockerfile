@@ -9,6 +9,7 @@ ARG CUDA_CUDART_DEV_PKG=cuda-cudart-dev-12-8=12.8.90-1
 ARG CUDA_CCCL_PKG=cuda-cccl-12-8=12.8.90-1
 ARG CUDA_KEYRING_URL=https://developer.download.nvidia.com/compute/cuda/repos/ubuntu2404/x86_64/cuda-keyring_1.1-1_all.deb
 ARG CUDA_KEYRING_SHA256=d2a6b11c096396d868758b86dab1823b25e14d70333f1dfa74da5ddaf6a06dba
+ARG CUDA_HOME_PATH=/usr/local/cuda-12.8
 
 RUN set -eux; \
     if [ "${BUILD_MIRROR}" = "cn" ]; then edge-mirror-setup cn; else edge-mirror-setup global; fi; \
@@ -25,7 +26,7 @@ RUN set -eux; \
         "${CUDA_NVCC_PKG}" "${CUDA_CUDART_DEV_PKG}" "${CUDA_CCCL_PKG}" \
         python3-dev ninja-build build-essential; \
     rm -rf /var/lib/apt/lists/*; \
-    ln -sfn /usr/local/cuda-12.8 /usr/local/cuda
+    ln -sfn "${CUDA_HOME_PATH}" /usr/local/cuda
 
 ENV CUDA_HOME=/usr/local/cuda \
     PATH=/usr/local/cuda/bin:${PATH} \

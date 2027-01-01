@@ -8,17 +8,48 @@ on:
         type: choice
         options: [build, ghcr]
         default: build
+  push:
+    branches: [main]
+    paths:
+      - 'configs/**'
+      - 'dev-*/**'
+      - 'derivatives/**'
+      - 'scripts/**'
+      - 'images.sh'
+    inputs:
+      target:
+        description: Build only or publish after tests
+        required: true
+        type: choice
+        options: [build, ghcr]
+        default: build
 permissions:
   contents: read
   packages: write
 jobs:
-  images:
+  plan:
     if: github.repository == 'medjedai/containers' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    timeout-minutes: 100
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      images: ${{ steps.plan.outputs.images }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - id: plan
+        run: |
+          python3 scripts/versions.py matrix > matrix.json
+          python3 scripts/versions.py ids | tr -d '[]", ' | tr '\n' ' ' > images.txt
+          echo "matrix=$(cat matrix.json)" >> "$GITHUB_OUTPUT"
+          echo "images=$(cat images.txt)" >> "$GITHUB_OUTPUT"
+  images:
+    needs: plan
+    if: github.repository == 'medjedai/containers' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
     env:
       TARGET: ${{ inputs.target }}
-      HUB_NAMESPACE: ${{ 'medjedai' }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -26,13 +57,16 @@ jobs:
       - run: |
           python3 scripts/check-context.py
           python3 -B scripts/test_audit.py
+          python3 -B scripts/test_versions.py
           bash scripts/tools.sh audit
           if ! command -v skopeo; then sudo apt-get update && sudo apt-get install -y skopeo; fi
       - name: Screen source tree
         run: gitleaks dir . --redact=100 --no-banner
-      - run: bash images.sh build
-      - run: |
-          for image in edge-dev-ubuntu edge-dev-python edge-dev-ubuntu-cuda; do
+      - name: Build and test every configured image
+        run: bash images.sh build
+      - name: Audit each candidate image
+        run: |
+          for image in $(python3 scripts/versions.py ids | tr -d '[]", ' | tr '\n' ' '); do
             bash scripts/audit.sh "$image" local
           done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -49,3 +83,15 @@ jobs:
       - name: Publish tested images and verify by digest
         if: inputs.target != 'build'
         run: bash images.sh publish
+      - name: Commit the reviewed release lock
+        if: inputs.target != 'build'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add release.lock.json
+          if ! git diff --cached --quiet; then
+            git commit -m "release: $(python3 -c 'import json;print(json.load(open("release.lock.json"))["tag"])')"
+            git push origin HEAD:main
+          fi

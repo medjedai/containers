@@ -1,5 +1,6 @@
 name: Mirror verified GHCR release to Docker Hub
-on: workflow_dispatch
+on:
+  workflow_dispatch:
 permissions:
   contents: read
   packages: read
@@ -7,20 +8,20 @@ jobs:
   mirror:
     if: github.repository == 'medjedai/containers' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
       - run: bash scripts/tools.sh sign
-      - name: Verify reviewed digests
+      - name: Verify the locked release before touching Docker Hub
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           unset GH_TOKEN
           bash scripts/review.sh verify
-      - name: Check Docker Hub access and copy the pinned release
+      - name: Copy the locked release and confirm the digest
         env:
           GH_TOKEN: ${{ github.token }}
           HUB_USER: ${{ vars.DOCKERHUB_USERNAME || 'medjedai' }}
@@ -32,11 +33,12 @@ jobs:
           command -v skopeo || sudo apt-get install -y skopeo
           printf '%s' "$GH_TOKEN" | skopeo login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
           printf '%s' "$HUB_TOKEN" | skopeo login docker.io --username "$HUB_USER" --password-stdin
-          while read -r source; do
-            [[ $source =~ ^ghcr[.]io/medjedai/(edge-dev-ubuntu|edge-dev-python|edge-dev-ubuntu-cuda)@sha256:[0-9a-f]{64}$ ]]
-            dest=docker.io/medjedai/${BASH_REMATCH[1]}:sha-404e5446391b-53119853522-1
+          tag=$(python3 -c 'import json;print(json.load(open("release.lock.json"))["tag"])')
+          while read -r image digest; do
+            source="ghcr.io/medjedai/$image@$digest"
+            dest="docker.io/medjedai/$image:$tag"
             skopeo copy --preserve-digests --retry-times 3 "docker://$source" "docker://$dest"
             result=$(skopeo inspect --no-creds --format '{{.Digest}}' "docker://$dest")
-            test "$result" = "${source#*@}"
+            test "$result" = "$digest"
             echo "$dest $result" >> "$GITHUB_STEP_SUMMARY"
-          done < ghcr.lock
+          done < <(python3 -c 'import json;d=json.load(open("release.lock.json"));[print(k,v) for k,v in sorted(d["images"].items())]')

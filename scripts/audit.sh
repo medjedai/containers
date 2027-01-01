@@ -1,17 +1,18 @@
 #!/usr/bin/env bash
 set -euo pipefail
+cd "$(dirname "$0")/.."
 name=$1
-case "$name" in edge-dev-ubuntu|edge-dev-python|edge-dev-ubuntu-cuda) ;; *) exit 2 ;; esac
+scope=${2:-pinned}
+case "$name" in edge-dev-ubuntu|edge-dev-python|edge-dev-ubuntu-cuda|edge-jupyterlab|edge-comfyui|edge-vllm|edge-dev-ubuntu-cuda-126) ;; *) exit 2 ;; esac
 work=$(mktemp -d)
 trap 'rm -r -- "$work"' EXIT
-if [[ $2 == local ]]; then
+if [[ $scope == local ]]; then
   skopeo copy "docker-daemon:$name:build" "dir:$work/image"
   digest="sha256:$(sha256sum "$work/image/manifest.json" | cut -d' ' -f1)"
   source="docker:$name:build"
 else
-  ref=$(grep -E "^ghcr[.]io/medjedai/$name@sha256:[0-9a-f]{64}$" ghcr.lock)
-  [[ $(wc -l <<< "$ref") == 1 ]]
-  digest=$(cut -d@ -f2 <<< "$ref")
+  digest=$(python3 -c 'import json,sys;print(json.load(open("release.lock.json"))["images"][sys.argv[1]])' "$name")
+  ref="ghcr.io/medjedai/$name@$digest"
   skopeo copy --preserve-digests --retry-times 3 "docker://$ref" "dir:$work/image"
   source="registry:$ref"
 fi

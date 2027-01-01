@@ -1,17 +1,40 @@
 name: Audit and sign locked images
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'configs/**'
+      - 'dev-*/**'
+      - 'derivatives/**'
+      - 'scripts/**'
+      - 'release.lock.json'
 permissions:
   contents: read
   packages: read
 jobs:
-  audit:
+  plan:
     if: github.repository == 'medjedai/containers' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    outputs:
+      images: ${{ steps.plan.outputs.images }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - id: plan
+        run: |
+          python3 scripts/versions.py ids | tr -d '[]", ' | tr '\n' ' ' > images.txt
+          echo "images=$(cat images.txt)" >> "$GITHUB_OUTPUT"
+  audit:
+    needs: plan
+    if: github.repository == 'medjedai/containers' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        image: [edge-dev-ubuntu, edge-dev-python, edge-dev-ubuntu-cuda]
+        image: ${{ fromJSON(needs.plan.outputs.images) }}
     env:
       IMAGE: ${{ matrix.image }}
     steps:
@@ -21,6 +44,7 @@ jobs:
       - run: |
           python3 scripts/check-context.py
           python3 -B scripts/test_audit.py
+          python3 -B scripts/test_versions.py
           bash scripts/tools.sh audit
           if ! command -v skopeo; then sudo apt-get update && sudo apt-get install -y skopeo; fi
       - name: Screen source tree
@@ -39,8 +63,8 @@ jobs:
           if-no-files-found: error
           retention-days: 30
   review:
-    needs: audit
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    needs: [plan, audit]
+    if: github.repository == 'medjedai/containers' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     permissions:
       contents: read

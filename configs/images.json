@@ -1,0 +1,134 @@
+{
+  "schema": 1,
+  "platform": "linux/amd64",
+  "registries": ["ghcr.io/medjedai"],
+  "base": {
+    "ubuntu": {
+      "version": "24.04",
+      "digest": "sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09"
+    }
+  },
+  "images": [
+    {
+      "id": "edge-dev-ubuntu",
+      "title": "Ubuntu 24.04 base",
+      "summary": "通用远程开发底座，含 OpenSSH、Tailscale 与 /scratch 缓存策略。",
+      "context": "dev-ssh",
+      "parent": null,
+      "kind": "base",
+      "versions": {"ubuntu": "24.04"},
+      "build_args": {},
+      "verify_entrypoint": "sh",
+      "verify": [
+        "test -z \"$(find /etc/ssh -name 'ssh_host_*')\"",
+        "test -x /usr/local/bin/edge-dev-entrypoint",
+        "command -v tailscaled",
+        "ssh-keygen -q -t ed25519 -N \"\" -f /etc/ssh/ssh_host_ed25519_key",
+        "/usr/sbin/sshd -t"
+      ]
+    },
+    {
+      "id": "edge-dev-python",
+      "title": "Python 3.12 workspace",
+      "summary": "在 Ubuntu 底座上提供 Python 3.12 虚拟环境与 NumPy。",
+      "context": "dev-python",
+      "parent": "edge-dev-ubuntu",
+      "kind": "base",
+      "versions": {"python": "3.12", "numpy": "2.1.2"},
+      "build_args": {"NUMPY_VERSION": "2.1.2"},
+      "verify_entrypoint": "python",
+      "verify": [
+        "import numpy, sys; assert sys.version_info[:2] == (3, 12) and numpy.__version__ == '{{numpy}}'"
+      ]
+    },
+    {
+      "id": "edge-dev-ubuntu-cuda",
+      "title": "CUDA {{cuda}} toolchain",
+      "summary": "在 Ubuntu 底座上提供 CUDA {{cuda}}、PyTorch {{torch}} 与 nvcc 编译工具链。",
+      "context": "dev-cuda",
+      "parent": "edge-dev-ubuntu",
+      "kind": "base",
+      "versions": {"cuda": "12.8", "torch": "2.8.0", "numpy": "2.1.2"},
+      "build_args": {
+        "TORCH_VERSION": "2.8.0",
+        "TORCH_CUDA_VERSION": "12.8",
+        "NUMPY_VERSION": "2.1.2",
+        "CUDA_NVCC_PKG": "cuda-nvcc-12-8=12.8.93-1",
+        "CUDA_CUDART_DEV_PKG": "cuda-cudart-dev-12-8=12.8.90-1",
+        "CUDA_CCCL_PKG": "cuda-cccl-12-8=12.8.90-1",
+        "CUDA_HOME_PATH": "/usr/local/cuda-12.8"
+      },
+      "verify_entrypoint": "python3",
+      "verify": [
+        "import torch; assert torch.version.cuda == '{{cuda}}' and torch.__version__.split('+')[0] == '{{torch}}'"
+      ]
+    },
+    {
+      "id": "edge-jupyterlab",
+      "title": "JupyterLab {{jupyterlab}}",
+      "summary": "基于 Python 镜像的在线 Notebook，缓存写入 /scratch。",
+      "context": "derivatives/jupyterlab",
+      "parent": "edge-dev-python",
+      "kind": "derivative",
+      "versions": {"jupyterlab": "4.7.0", "python": "3.12"},
+      "build_args": {"JUPYTERLAB_VERSION": "4.7.0"},
+      "verify_entrypoint": "python",
+      "verify": [
+        "import jupyterlab; assert jupyterlab.__version__ == '{{jupyterlab}}'"
+      ]
+    },
+    {
+      "id": "edge-comfyui",
+      "title": "ComfyUI {{comfyui}}",
+      "summary": "基于 CUDA 镜像的 ComfyUI 绘图工作流，torch 版本锁定不覆盖。",
+      "context": "derivatives/comfyui",
+      "parent": "edge-dev-ubuntu-cuda",
+      "kind": "derivative",
+      "versions": {"comfyui": "v0.50.0", "torch": "2.8.0", "cuda": "12.8"},
+      "build_args": {"COMFYUI_REF": "v0.50.0", "TORCH_VERSION": "2.8.0"},
+      "verify_entrypoint": "python3",
+      "verify": [
+        "import torch; assert torch.__version__.split('+')[0] == '{{torch}}'",
+        "import importlib.util; assert importlib.util.find_spec('comfy') is not None"
+      ]
+    },
+    {
+      "id": "edge-vllm",
+      "title": "vLLM {{vllm}}",
+      "summary": "基于 CUDA 镜像的大模型推理服务，依赖 torch {{torch}}。",
+      "context": "derivatives/vllm",
+      "parent": "edge-dev-ubuntu-cuda",
+      "kind": "derivative",
+      "versions": {"vllm": "0.10.2", "torch": "2.8.0", "cuda": "12.8"},
+      "build_args": {"VLLM_VERSION": "0.10.2"},
+      "verify_entrypoint": "python3",
+      "verify": [
+        "import torch, vllm; assert torch.__version__.split('+')[0] == '{{torch}}' and vllm.__version__ == '{{vllm}}'"
+      ]
+    }
+  ],
+  "variants": [
+    {
+      "id": "edge-dev-ubuntu-cuda-126",
+      "title": "CUDA {{cuda}} toolchain",
+      "summary": "CUDA 12.6 与 PyTorch 2.7.1 组合，覆盖旧驱动机器。",
+      "of": "edge-dev-ubuntu-cuda",
+      "parent": "edge-dev-ubuntu",
+      "kind": "variant",
+      "versions": {"cuda": "12.6", "torch": "2.7.1", "numpy": "2.1.2"},
+      "build_args": {
+        "TORCH_VERSION": "2.7.1",
+        "TORCH_CUDA_VERSION": "12.6",
+        "NUMPY_VERSION": "2.1.2",
+        "CUDA_NVCC_PKG": "cuda-nvcc-12-6=12.6.85-1",
+        "CUDA_CUDART_DEV_PKG": "cuda-cudart-dev-12-6=12.6.77-1",
+        "CUDA_CCCL_PKG": "cuda-cccl-12-6=12.6.77-1",
+        "CUDA_HOME_PATH": "/usr/local/cuda-12.6"
+      },
+      "verify_entrypoint": "python3",
+      "verify": [
+        "import torch; assert torch.version.cuda == '{{cuda}}' and torch.__version__.split('+')[0] == '{{torch}}'"
+      ]
+    }
+  ]
+}
