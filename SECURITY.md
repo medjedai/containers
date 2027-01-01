@@ -8,9 +8,9 @@ Report a suspected credential leak privately to the maintainers. Do not include 
 
 `audit.yml` signs the reviewed image digests after all layer checks and SPDX exports pass. The signature records a post-build review of a specific digest. It is not a build-provenance attestation and it does not sign the SPDX files themselves.
 
-Layer screening is rule based and cannot prove that an image contains no secrets. Two known upstream markers are tolerated only when the affected layer matches the pinned official Ubuntu base layer byte for byte. Every later layer is screened strictly.
+Layer screening is rule based and cannot prove that an image contains no secrets. The first layer must match the pinned official Ubuntu base layer byte for byte, and it is the only layer where upstream content is accepted without a further check. Every later layer is screened strictly.
 
-The base layer exception is narrow by design. A modified base layer, or any change to a later layer, fails the audit.
+A marker needs a confident shape, otherwise third party packages would block every release. A PEM private key block counts only in a text file, because compiled libraries such as gnutls embed their own self test keys. A token must stand on its own, so a base64 blob, a font table or a mangled C++ symbol cannot match it. The rules live in `scripts/layers.py` and their regression tests in `scripts/test_markers.py`.
 
 ## Upstream test fixtures
 

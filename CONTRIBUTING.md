@@ -46,5 +46,5 @@ When a build context gains a file, update both the `.dockerignore` file and the 
 
 - A GHCR anonymous pull returning `401` means package visibility or the organization package-creation policy still needs attention. Do not claim public availability until `docker pull` works without credentials.
 - A Docker Hub insufficient-scopes error requires a replacement token with read and write permission. Update the repository Actions secret and rerun the mirror workflow. Never put token values in issues, logs or commits.
-- An audit hit on a known upstream marker means the base layer comparison failed. Inspect the redacted path identifier and layer classification, keep the base-layer exception narrow and never print matched credential text.
+- An audit hit names the area and a hashed path identifier, never the matched content. Reproduce the file locally, decide whether it is upstream package data or a real credential, then fix the image. Add a regression sample to `scripts/test_markers.py` instead of loosening the rule.
 - If review fails, pause mirroring. Fix the candidate or restore the previous lock file and the matching mirror tag together.

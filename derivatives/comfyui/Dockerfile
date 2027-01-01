@@ -10,6 +10,7 @@ ARG TORCH_VERSION=2.8.0
 RUN set -eux; \
     printf 'torch==%s\ntorchvision==0.23.0\ntorchaudio==%s\n' "${TORCH_VERSION}" "${TORCH_VERSION}" > /tmp/constraints.txt; \
     git clone --depth 1 --branch "${COMFYUI_REF}" https://github.com/Comfy-Org/ComfyUI.git /opt/comfyui; \
+    rm -rf /opt/comfyui/.git; \
     cd /opt/comfyui; \
     python3 -m pip install --break-system-packages --no-cache-dir -r requirements.txt -c /tmp/constraints.txt; \
     python3 -m pip check; \

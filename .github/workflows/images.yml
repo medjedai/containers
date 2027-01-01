@@ -53,6 +53,7 @@ jobs:
       - run: |
           python3 scripts/check-context.py
           python3 -B scripts/test_audit.py
+          python3 -B scripts/test_markers.py
           python3 -B scripts/test_versions.py
           bash scripts/tools.sh audit
           if ! command -v skopeo; then sudo apt-get update && sudo apt-get install -y skopeo; fi

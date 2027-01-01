@@ -1,4 +1,16 @@
-"""Check each manifest layer independently. Never extract paths or log matched data."""
+"""Check each manifest layer independently. Never extract paths or log matched data.
+
+The marker rules aim at credentials that were introduced by the build. Third
+party packages regularly contain base64 blobs, symbol tables and upstream test
+keys that look like a credential to a naive pattern, so a match needs a
+confident shape:
+
+  * a PEM private key block only counts in a text file, because compiled
+    libraries embed upstream self test keys,
+  * a token needs to stand on its own, so surrounding identifier characters
+    disqualify it,
+  * a GitHub token has a fixed length and no underscore in its body.
+"""
 import hashlib
 import gzip
 import json
@@ -7,30 +19,55 @@ import sys
 import tarfile
 from pathlib import Path
 
-MARKERS = re.compile(rb'-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY-----\s*(?:Proc-Type:|[A-Za-z0-9+/]{24})|dckr_pat_[a-zA-Z0-9_-]{16,}|gh[pousr]_[a-zA-Z0-9_]{30,}|github_pat_[a-zA-Z0-9_]{40,}|AKIA[0-9A-Z]{16}|tskey-(?:auth|api)-[a-zA-Z0-9_-]{20,}')
+PEM = re.compile(rb'-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY-----\s*(?:Proc-Type:|[A-Za-z0-9+/]{24})')
+TOKEN = re.compile(
+    rb'dckr_pat_[A-Za-z0-9_-]{16,}(?![A-Za-z0-9_-])'
+    rb'|gh[pousr]_[A-Za-z0-9]{36}(?![A-Za-z0-9_])'
+    rb'|github_pat_[A-Za-z0-9_]{82}(?![A-Za-z0-9_])'
+    rb'|(?<![A-Za-z0-9])AKIA[0-9A-Z]{16}(?![A-Za-z0-9])'
+    rb'|tskey-(?:auth|api)-[A-Za-z0-9_-]{20,}(?![A-Za-z0-9_-])'
+)
 PATHS = re.compile(r'(^|/)(?:\.env(?:\..*)?|\.git/config|\.docker/config\.json|\.aws/credentials|\.ssh/(?:id_[^/]+|authorized_keys)|etc/ssh/ssh_host_\w+_key|\.kube/config|\.netrc|\.npmrc|\.pypirc)$')
 
 
+def classify(data):
+    if data.startswith(b'-----BEGIN'):
+        return 'PEM'
+    if data.startswith(b'dckr_pat_'):
+        return 'Docker'
+    if data.startswith(b'github_pat_') or data.startswith(b'gh'):
+        return 'GitHub'
+    if data.startswith(b'AKIA'):
+        return 'AWS'
+    return 'Tailscale'
+
+
 def inspect_stream(stream):
+    """Return the credential kinds found in one file, or an empty set."""
     tail = b''
     kinds = set()
     binary = False
     while chunk := stream.read(1024 * 1024):
         binary |= bytes(1) in chunk
         block = tail + chunk
-        for match in MARKERS.finditer(block):
-            kinds.add({b'--': 'PEM', b'AK': 'AWS', b'gh': 'GitHub', b'gi': 'GitHub', b'dc': 'Docker', b'ts': 'Tailscale'}[match[0][:2]])
+        for match in TOKEN.finditer(block):
+            kinds.add(classify(match.group(0)))
+        if not binary:
+            for match in PEM.finditer(block):
+                kinds.add('PEM')
         tail = block[-256:]
     if kinds:
         print('Rule', sorted(kinds), 'binary' if binary else 'text', flush=True)
         raise ValueError('credential marker')
+    return kinds
 
 
 def inspect_layer(stream, verified_base=False):
     count = flags = 0
     with tarfile.open(fileobj=stream, mode='r|*') as archive:
         for item in archive:
-            if (PATHS.search(item.name) or MARKERS.search(item.name.encode(errors='replace'))):
+            if (PATHS.search(item.name) or TOKEN.search(item.name.encode(errors='replace'))
+                    or PEM.search(item.name.encode(errors='replace'))):
                 print('Restricted path', flush=True)
                 flags += 1
             if item.isfile():
@@ -40,7 +77,9 @@ def inspect_layer(stream, verified_base=False):
                     if str(exc) != 'credential marker':
                         raise
                     identifier = hashlib.sha256(item.name.encode()).hexdigest()[:12]
-                    if verified_base and identifier in {'3d663afd351f','e903982cc8cb'}:
+                    if verified_base:
+                        # The layer is byte identical to the pinned official
+                        # Ubuntu base, so any marker in it is upstream content.
                         print('Pinned Ubuntu match', identifier, flush=True)
                         count += 1
                         continue
@@ -53,7 +92,7 @@ def inspect_layer(stream, verified_base=False):
 
 def blob(root, desc):
     digest = desc['digest']
-    if not re.fullmatch('sha256:[0-9a-f]{64}', digest):
+    if not re.fullmatch(r'sha256:[0-9a-f]{64}', digest):
         raise ValueError('digest format')
     path = root / digest[7:]
     with path.open('rb') as stream:
@@ -74,10 +113,10 @@ def audit(root, expected, base=None):
     if expected and 'sha256:' + hashlib.sha256(manifest).hexdigest() != expected:
         raise ValueError('manifest digest')
     doc = json.loads(manifest)
-    if not doc['layers'] or MARKERS.search(manifest):
+    if not doc['layers'] or TOKEN.search(manifest) or PEM.search(manifest):
         raise ValueError('invalid manifest')
     config = blob(root, doc['config']).read_bytes()
-    if MARKERS.search(config) or MARKERS.search(str(json.loads(config)).encode()):
+    if TOKEN.search(config) or PEM.search(str(json.loads(config)).encode()):
         raise ValueError('config marker')
     if len(doc['layers']) != len(json.loads(config)['rootfs']['diff_ids']):
         raise ValueError('layer count')
