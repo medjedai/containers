@@ -31,7 +31,6 @@ jobs:
     if: github.repository == 'medjedai/containers' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     outputs:
-      matrix: ${{ steps.plan.outputs.matrix }}
       images: ${{ steps.plan.outputs.images }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -39,10 +38,7 @@ jobs:
           persist-credentials: false
       - id: plan
         run: |
-          python3 scripts/versions.py matrix > matrix.json
-          python3 scripts/versions.py ids | tr -d '[]", ' | tr '\n' ' ' > images.txt
-          echo "matrix=$(cat matrix.json)" >> "$GITHUB_OUTPUT"
-          echo "images=$(cat images.txt)" >> "$GITHUB_OUTPUT"
+          echo "images=$(python3 scripts/versions.py ids | jq -c .)" >> "$GITHUB_OUTPUT"
   images:
     needs: plan
     if: github.repository == 'medjedai/containers' && github.ref == 'refs/heads/main'
@@ -66,7 +62,7 @@ jobs:
         run: bash images.sh build
       - name: Audit each candidate image
         run: |
-          for image in $(python3 scripts/versions.py ids | tr -d '[]", ' | tr '\n' ' '); do
+          for image in $(python3 scripts/versions.py ids | jq -r '.[]'); do
             bash scripts/audit.sh "$image" local
           done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

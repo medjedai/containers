@@ -223,7 +223,10 @@ def main(argv):
     else:
         print(f'unknown command {command}', file=sys.stderr)
         return 2
-    print(json.dumps(output, indent=2, ensure_ascii=False))
+    if command in ('ids', 'lock'):
+        print(json.dumps(output, separators=(',', ':'), ensure_ascii=False))
+    else:
+        print(json.dumps(output, indent=2, ensure_ascii=False))
     return 0
 
 
