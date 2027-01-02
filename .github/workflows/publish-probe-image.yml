@@ -1,0 +1,41 @@
+name: Publish reviewed GPU probe image
+
+on:
+  workflow_dispatch:
+    inputs:
+      digest:
+        description: 'Exact manifest digest of the reviewed GPU probe image'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  publish:
+    if: github.repository == 'medjedai/containers' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Fetch and publish the reviewed probe image
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DIGEST: ${{ inputs.digest }}
+        run: |
+          set -euo pipefail
+          test -n "$DIGEST" || { echo 'digest input required' >&2; exit 1; }
+          mkdir -p /tmp/probe
+          # Artifact name is the reviewed digest without the "sha256:" prefix.
+          name="probe-${DIGEST#sha256:}"
+          gh api "repos/medjedai/containers/actions/artifacts?name=$name" \
+            --jq '.artifacts[0].archive_download_url' > /tmp/probe/url
+          test -s /tmp/probe/url
+          gh api "$(cat /tmp/probe/url)" > /tmp/probe/probe.tar.gz
+          tar -xzf /tmp/probe/probe.tar.gz -C /tmp/probe
+          docker load -i /tmp/probe/probe.tar
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          ref="ghcr.io/medjedai/edge-gpu-probe@$DIGEST"
+          docker tag "$ref" "ghcr.io/medjedai/edge-gpu-probe:reviewed"
+          docker push "ghcr.io/medjedai/edge-gpu-probe:reviewed"
+          docker pull "ghcr.io/medjedai/edge-gpu-probe:reviewed"
